@@ -73,7 +73,7 @@ brew_cask_install ghostty
 brew_install zellij
 
 # tiling window manager
-brew_cask_install nikitabobko/tap/aerospace
+brew_install rift acsandmann/tap/rift
 
 # status bar
 if ! command -v sketchybar &>/dev/null; then
@@ -125,7 +125,10 @@ mkdir -p ~/.oh-my-zsh/custom/themes
 ln -sf "${DOTFILES_PATH}/misc/themes/oh-my-zsh/lambdim-zsh-theme/lambdim.zsh-theme" ~/.oh-my-zsh/custom/themes/lambdim.zsh-theme
 
 # macos tiling windows manager and bar
-stow_pkgs aerospace sketchybar
+stow_pkgs rift sketchybar
+# needs Accessibility permission on first launch, then `rift service restart`
+rift service install
+rift service start
 
 # editors
 stow_pkgs nvim idea doom

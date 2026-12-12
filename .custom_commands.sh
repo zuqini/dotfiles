@@ -17,5 +17,9 @@ keb () {
 }
 
 ff () {
-    aerospace list-windows --all | fzf --bind 'enter:execute(bash -c "aerospace focus --window-id {1}")+abort'
+    local space
+    for space in $(rift-cli query displays | jq -r '.[] | .active_space_ids[], .inactive_space_ids[]'); do
+        rift-cli query windows --space-id "$space"
+    done | jq -r '.[] | [(.id | tojson), .app_name, .title] | @tsv' |
+        fzf --delimiter '\t' --with-nth 2.. --bind 'enter:execute(rift-cli execute window focus --window-id {1})+abort'
 }
