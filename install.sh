@@ -138,6 +138,7 @@ stow_pkgs tmux
 clone_if_missing https://github.com/tmux-plugins/tpm ~/.tmux/plugins/tpm
 
 stow_pkgs herdr
+stow_pkgs rex
 stow_pkgs yazi
 
 # terminal configs
