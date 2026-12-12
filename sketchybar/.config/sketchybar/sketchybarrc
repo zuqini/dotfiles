@@ -55,7 +55,7 @@ sketchybar --add item apple.logo left \
     --subscribe apple.logo mouse.entered mouse.exited
 
 ##### Rift Integration #####
-rm -f "${TMPDIR:-/tmp}/sketchybar_workspaces"
+rm -f "${TMPDIR:-/tmp}/sketchybar_workspaces" "${TMPDIR:-/tmp}/sketchybar_workspaces_hover"
 sketchybar --add event rift_binding_mode_changed \
     --add event rift_workspaces_changed \
     --add item workspaces left \
