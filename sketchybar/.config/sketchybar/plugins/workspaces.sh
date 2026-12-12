@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 # Workspace pills: one pill per workspace that has windows or is showing on a display, holding
-# one app icon per app. Only pills whose apps changed are recreated; a focus change just recolours.
+# its number and one app icon per app. Only pills whose apps changed are recreated; a focus change just recolours.
 
 CACHE="${TMPDIR:-/tmp}/sketchybar_workspaces"
 HOVER="${TMPDIR:-/tmp}/sketchybar_workspaces_hover"
@@ -119,9 +119,10 @@ while IFS=$'\t' read -r index name state apps was_state was_apps; do
             icon.color=0xffcbd9d8 icon.padding_left=15 icon.padding_right=15)
     else
         # An image-only icon is drawn at the start of its cell whatever the icon padding, about
-        # 2pt in and 14pt wide, so the pill's insets are spacer members and each cell is 22 wide.
+        # 2pt in and 14pt wide, so the pill's ends are the number and a spacer member, and each cell is 22 wide.
         add_member "ws.$name.l"
-        args+=(--set "$last" icon.drawing=off width=13)
+        args+=(--set "$last" icon="$name" icon.font="Iosevka Nerd Font:Regular:13.0"
+            icon.color=0xff9fb3b3 icon.padding_left=13 icon.padding_right=7)
         n=0
         for app in $apps; do
             add_member "ws.$name.$n"

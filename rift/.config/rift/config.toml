@@ -59,13 +59,15 @@ app_rules = [
 comb1 = "Alt + Shift"
 
 [keys]
+# rift sends no event when focus moves between workspaces without a window changing focus (two
+# empty ones, say), so every binding that can move it also asks sketchybar to redraw its groups.
 "Alt + Slash" = "toggle_orientation"
 "Alt + Comma" = "toggle_stack"
 
-"Alt + BracketLeft" = "prev_workspace"
-"Alt + BracketRight" = "next_workspace"
-"comb1 + BracketLeft" = [{ focus_display = "left" }, { move_mouse_to_display = "left" }]
-"comb1 + BracketRight" = [{ focus_display = "right" }, { move_mouse_to_display = "right" }]
+"Alt + BracketLeft" = ["prev_workspace", { exec = "sketchybar --trigger rift_workspaces_changed" }]
+"Alt + BracketRight" = ["next_workspace", { exec = "sketchybar --trigger rift_workspaces_changed" }]
+"comb1 + BracketLeft" = [{ focus_display = "left" }, { move_mouse_to_display = "left" }, { exec = "sketchybar --trigger rift_workspaces_changed" }]
+"comb1 + BracketRight" = [{ focus_display = "right" }, { move_mouse_to_display = "right" }, { exec = "sketchybar --trigger rift_workspaces_changed" }]
 
 "Alt + Left" = { move_focus = "left" }
 "Alt + Down" = { move_focus = "down" }
@@ -81,16 +83,16 @@ comb1 = "Alt + Shift"
 "comb1 + Slash" = { resize_window_grow = "smart" }
 
 # workspace indices are zero-based
-"Alt + 1" = { switch_to_workspace = 0 }
-"Alt + 2" = { switch_to_workspace = 1 }
-"Alt + 3" = { switch_to_workspace = 2 }
-"Alt + 4" = { switch_to_workspace = 3 }
-"Alt + 5" = { switch_to_workspace = 4 }
-"Alt + 6" = { switch_to_workspace = 5 }
-"Alt + 7" = { switch_to_workspace = 6 }
-"Alt + 8" = { switch_to_workspace = 7 }
-"Alt + 9" = { switch_to_workspace = 8 }
-"Alt + 0" = { switch_to_workspace = 9 }
+"Alt + 1" = [{ switch_to_workspace = 0 }, { exec = "sketchybar --trigger rift_workspaces_changed" }]
+"Alt + 2" = [{ switch_to_workspace = 1 }, { exec = "sketchybar --trigger rift_workspaces_changed" }]
+"Alt + 3" = [{ switch_to_workspace = 2 }, { exec = "sketchybar --trigger rift_workspaces_changed" }]
+"Alt + 4" = [{ switch_to_workspace = 3 }, { exec = "sketchybar --trigger rift_workspaces_changed" }]
+"Alt + 5" = [{ switch_to_workspace = 4 }, { exec = "sketchybar --trigger rift_workspaces_changed" }]
+"Alt + 6" = [{ switch_to_workspace = 5 }, { exec = "sketchybar --trigger rift_workspaces_changed" }]
+"Alt + 7" = [{ switch_to_workspace = 6 }, { exec = "sketchybar --trigger rift_workspaces_changed" }]
+"Alt + 8" = [{ switch_to_workspace = 7 }, { exec = "sketchybar --trigger rift_workspaces_changed" }]
+"Alt + 9" = [{ switch_to_workspace = 8 }, { exec = "sketchybar --trigger rift_workspaces_changed" }]
+"Alt + 0" = [{ switch_to_workspace = 9 }, { exec = "sketchybar --trigger rift_workspaces_changed" }]
 
 "comb1 + 1" = { move_window_to_workspace = 0 }
 "comb1 + 2" = { move_window_to_workspace = 1 }
@@ -103,8 +105,8 @@ comb1 = "Alt + Shift"
 "comb1 + 9" = { move_window_to_workspace = 8 }
 "comb1 + 0" = { move_window_to_workspace = 9 }
 
-"Alt + Tab" = "switch_to_last_workspace"
-"comb1 + Tab" = { move_workspace_to_display = { selector = "right", wrap_around = true } }
+"Alt + Tab" = ["switch_to_last_workspace", { exec = "sketchybar --trigger rift_workspaces_changed" }]
+"comb1 + Tab" = [{ move_workspace_to_display = { selector = "right", wrap_around = true } }, { exec = "sketchybar --trigger rift_workspaces_changed" }]
 "comb1 + Space" = "toggle_fullscreen_within_gaps"
 
 "comb1 + Quote" = { binding_mode = "service" }
