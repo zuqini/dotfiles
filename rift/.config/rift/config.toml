@@ -17,7 +17,8 @@ run_on_start = [
 ]
 
 [settings.layout]
-mode = "traditional"
+# Stack shows every window near full size, layered with tabs, like AeroSpace's accordion.
+mode = "stack"
 window_insertion_point = "next_to_selection"
 
 [settings.layout.stack]
@@ -51,9 +52,7 @@ auto_assign_windows = true
 preserve_focus_per_workspace = true
 workspace_names = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"]
 
-app_rules = [
-  { app_id = "com.mitchellh.ghostty", floating = true },
-]
+app_rules = []
 
 [modifier_combinations]
 comb1 = "Alt + Shift"
@@ -61,8 +60,10 @@ comb1 = "Alt + Shift"
 [keys]
 # rift sends no event when focus moves between workspaces without a window changing focus (two
 # empty ones, say), so every binding that can move it also asks sketchybar to redraw its groups.
-"Alt + Slash" = "toggle_orientation"
-"Alt + Comma" = "toggle_stack"
+# In stack mode toggle_stack only flips orientation, so tiles and stack are switched per workspace.
+"Alt + Slash" = { set_workspace_layout = { mode = "traditional" } }
+"Alt + Comma" = { set_workspace_layout = { mode = "stack" } }
+"Alt + Period" = "toggle_orientation"
 
 "Alt + BracketLeft" = ["prev_workspace", { exec = "sketchybar --trigger rift_workspaces_changed" }]
 "Alt + BracketRight" = ["next_workspace", { exec = "sketchybar --trigger rift_workspaces_changed" }]
