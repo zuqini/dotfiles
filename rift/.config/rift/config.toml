@@ -22,7 +22,7 @@ mode = "stack"
 window_insertion_point = "next_to_selection"
 
 [settings.layout.stack]
-stack_offset = 16.0
+stack_offset = 0.0
 default_orientation = "perpendicular"
 
 # sketchybar is 32 tall with a 4 offset, plus a 4 gap: 40 on displays without a notch.
