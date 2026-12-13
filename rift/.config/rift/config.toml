@@ -70,18 +70,23 @@ comb1 = "Alt + Shift"
 "comb1 + BracketLeft" = [{ focus_display = "left" }, { move_mouse_to_display = "left" }, { exec = "sketchybar --trigger rift_workspaces_changed" }]
 "comb1 + BracketRight" = [{ focus_display = "right" }, { move_mouse_to_display = "right" }, { exec = "sketchybar --trigger rift_workspaces_changed" }]
 
-"Alt + Left" = { move_focus = "left" }
-"Alt + Down" = { move_focus = "down" }
-"Alt + Up" = { move_focus = "up" }
-"Alt + Right" = { move_focus = "right" }
+"Alt + H" = { move_focus = "left" }
+"Alt + J" = { move_focus = "down" }
+"Alt + K" = { move_focus = "up" }
+"Alt + L" = { move_focus = "right" }
 
-"comb1 + Left" = { move_node = "left" }
-"comb1 + Down" = { move_node = "down" }
-"comb1 + Up" = { move_node = "up" }
-"comb1 + Right" = { move_node = "right" }
+"comb1 + H" = { move_node = "left" }
+"comb1 + J" = { move_node = "down" }
+"comb1 + K" = { move_node = "up" }
+"comb1 + L" = { move_node = "right" }
 
-"comb1 + Comma" = { resize_window_shrink = "smart" }
-"comb1 + Slash" = { resize_window_grow = "smart" }
+"comb1 + Left" = { join_window = "left" }
+"comb1 + Down" = { join_window = "down" }
+"comb1 + Up" = { join_window = "up" }
+"comb1 + Right" = { join_window = "right" }
+
+"comb1 + Minus" = { resize_window_shrink = "smart" }
+"comb1 + Equal" = { resize_window_grow = "smart" }
 
 # workspace indices are zero-based
 "Alt + 1" = [{ switch_to_workspace = 0 }, { exec = "sketchybar --trigger rift_workspaces_changed" }]
@@ -118,7 +123,3 @@ comb1 = "Alt + Shift"
 "R" = ["unjoin_windows", "balance", { binding_mode = "default" }]
 "F" = ["toggle_window_floating", { binding_mode = "default" }]
 "Z" = ["toggle_space_activated", { binding_mode = "default" }]
-"comb1 + Left" = [{ join_window = "left" }, { binding_mode = "default" }]
-"comb1 + Down" = [{ join_window = "down" }, { binding_mode = "default" }]
-"comb1 + Up" = [{ join_window = "up" }, { binding_mode = "default" }]
-"comb1 + Right" = [{ join_window = "right" }, { binding_mode = "default" }]
