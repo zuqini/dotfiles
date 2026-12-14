@@ -113,7 +113,7 @@ comb1 = "Alt + Shift"
 
 "Alt + Tab" = ["switch_to_last_workspace", { exec = "sketchybar --trigger rift_workspaces_changed" }]
 "comb1 + Tab" = [{ move_workspace_to_display = { selector = "right", wrap_around = true } }, { exec = "sketchybar --trigger rift_workspaces_changed" }]
-"comb1 + Space" = "toggle_fullscreen_within_gaps"
+"comb1 + Space" = "toggle_window_floating"
 
 "comb1 + Quote" = { binding_mode = "service" }
 
@@ -121,5 +121,5 @@ comb1 = "Alt + Shift"
 [binding_modes.service]
 "Escape" = ["reload_config", { binding_mode = "default" }]
 "R" = ["unjoin_windows", "balance", { binding_mode = "default" }]
-"F" = ["toggle_window_floating", { binding_mode = "default" }]
+"F" = ["toggle_fullscreen_within_gaps", { binding_mode = "default" }]
 "Z" = ["toggle_space_activated", { binding_mode = "default" }]
