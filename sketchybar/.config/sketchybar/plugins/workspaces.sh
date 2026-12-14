@@ -71,6 +71,12 @@ if [ "$SENDER" = mouse.entered ] || [ "$SENDER" = mouse.exited ]; then
     exit 0
 fi
 
+# rift sends several events for one change. Redraws run one at a time so a stale one cannot land
+# last; the queued ones then find nothing changed.
+if [ -z "$WORKSPACES_LOCKED" ]; then
+    WORKSPACES_LOCKED=1 exec lockf -k "${TMPDIR:-/tmp}/sketchybar_workspaces.lock" "$0" "$@"
+fi
+
 workspaces=$(query_workspaces | jq -c '
     map(select(.is_active or (.windows | length > 0)))
     | map({index, name, state: (if .has_focus then "focused" elif .is_active then "active" else "idle" end),
@@ -78,10 +84,15 @@ workspaces=$(query_workspaces | jq -c '
 
 [ -n "$workspaces" ] && [ "$workspaces" != "[]" ] || exit 0
 previous=$(cat "$CACHE" 2>/dev/null)
-[ "$workspaces" = "$previous" ] && exit 0
 [ -n "$previous" ] || previous='[]'
+[ "$workspaces" = "$(jq -c 'map(del(.slots))' <<<"$previous")" ] && exit 0
+
+# A new item is drawn a few hundred ms after it is added while a removal shows at once, so a
+# rebuilt pill would blink. Each pill is created with hidden app slots that are filled in place.
+MIN_SLOTS=10
 
 args=()
+slots_by_name='{}'
 
 remove_pill() {
     args+=(--remove "wsb.$1" --remove "/ws\.$1\..*/")
@@ -93,54 +104,67 @@ done < <(jq -r --argjson now "$workspaces" '.[].name | select(. as $n | $now | a
 
 last=apple.logo
 
-while IFS=$'\t' read -r index name state apps was_state was_apps; do
+add_member() {
+    args+=(--add item "$1" left --move "$1" after "$last"
+        --set "$1" label.drawing=off padding_left=0 padding_right=0
+        click_script="$0 click $index"
+        script="$0"
+        --subscribe "$1" mouse.entered mouse.exited)
+    last=$1
+}
+
+while IFS=$'\t' read -r index name state apps was_state was_apps slots; do
     # "-" stands for no apps: read would collapse an empty tab-separated field
-    end=$([ "$apps" = - ] && echo "ws.$name.0" || echo "ws.$name.r")
-    if [ "$was_state" != "-" ] && [ "$apps" = "$was_apps" ]; then
-        [ "$state" = "$was_state" ] || args+=(--set "wsb.$name" "$(pill_color "$state" "$name")")
-        last=$end
-        continue
-    fi
+    [ "$apps" = - ] && apps=""
+    set -- $apps
+    count=$#
 
-    [ "$was_state" = "-" ] || remove_pill "$name"
-
-    add_member() {
-        args+=(--add item "$1" left --move "$1" after "$last"
-            --set "$1" label.drawing=off padding_left=0 padding_right=0
-            click_script="$0 click $index"
-            script="$0"
-            --subscribe "$1" mouse.entered mouse.exited)
-        last=$1
-    }
-
-    if [ "$apps" = - ]; then
-        add_member "ws.$name.0"
-        args+=(--set "$last" icon="$name" icon.font="Iosevka Nerd Font:Regular:13.0"
-            icon.color=0xffcbd9d8 icon.padding_left=15 icon.padding_right=15)
-    else
+    if [ "$was_state" = - ] || [ "$slots" -lt "$count" ] || [ "$slots" -lt "$MIN_SLOTS" ]; then
+        [ "$was_state" = - ] || remove_pill "$name"
+        slots=$((count > MIN_SLOTS ? count : MIN_SLOTS))
         # An image-only icon is drawn at the start of its cell whatever the icon padding, about
         # 2pt in and 14pt wide, so the pill's ends are the number and a spacer member, and each cell is 22 wide.
         add_member "ws.$name.l"
-        args+=(--set "$last" icon="$name" icon.font="Iosevka Nerd Font:Regular:13.0"
-            icon.color=0xff9fb3b3 icon.padding_left=13 icon.padding_right=7)
-        n=0
-        for app in $apps; do
+        args+=(--set "$last" icon="$name" icon.font="Iosevka Nerd Font:Regular:13.0")
+        for ((n = 0; n < slots; n++)); do
             add_member "ws.$name.$n"
-            args+=(--set "$last" icon.background.drawing=on icon.background.color=0x00000000
-                icon.background.image="app.$app" icon.background.image.scale=0.55
-                icon.padding_left=0 icon.padding_right=0 icon.width=22)
-            n=$((n + 1))
+            args+=(--set "$last" drawing=off icon.background.drawing=on icon.background.color=0x00000000
+                icon.background.image.scale=0.55 icon.padding_left=0 icon.padding_right=0 icon.width=22)
         done
         add_member "ws.$name.r"
-        args+=(--set "$last" icon.drawing=off width=9)
+        args+=(--set "$last" icon.drawing=off width=9
+            --add bracket "wsb.$name" "/ws\.$name\..*/"
+            --set "wsb.$name" background.drawing=on background.height=32 background.corner_radius=16)
+        was_state=new
+        was_apps=-
     fi
-    args+=(--add bracket "wsb.$name" "/ws\.$name\..*/"
-        --set "wsb.$name" background.drawing=on background.height=32 background.corner_radius=16
-        "$(pill_color "$state" "$name")")
+
+    if [ "${apps:--}" != "$was_apps" ]; then
+        if [ "$count" -eq 0 ]; then
+            args+=(--set "ws.$name.l" icon.color=0xffcbd9d8 icon.padding_left=15 icon.padding_right=15
+                --set "ws.$name.r" drawing=off)
+        else
+            args+=(--set "ws.$name.l" icon.color=0xff9fb3b3 icon.padding_left=13 icon.padding_right=7
+                --set "ws.$name.r" drawing=on)
+        fi
+        for ((n = 0; n < slots; n++)); do
+            if [ "$n" -lt "$count" ]; then
+                app=$1
+                shift
+                args+=(--set "ws.$name.$n" drawing=on icon.background.image="app.$app")
+            else
+                args+=(--set "ws.$name.$n" drawing=off)
+            fi
+        done
+    fi
+
+    [ "$state" = "$was_state" ] || args+=(--set "wsb.$name" "$(pill_color "$state" "$name")")
+    slots_by_name=$(jq -c --arg name "$name" --argjson slots "$slots" '.[$name] = $slots' <<<"$slots_by_name")
+    last=ws.$name.r
 done < <(jq -r --argjson was "$previous" '
     .[] | . as $w | ($was | map(select(.name == $w.name)) | first) as $p
-    | [.index, .name, .state, .apps, ($p.state // "-"), ($p.apps // "")]
+    | [.index, .name, .state, .apps, ($p.state // "-"), ($p.apps // ""), ($p.slots // 0)]
     | map(if . == "" then "-" else . end) | @tsv' <<<"$workspaces")
 
 [ ${#args[@]} -eq 0 ] || sketchybar "${args[@]}"
-echo "$workspaces" > "$CACHE"
+jq -c --argjson slots "$slots_by_name" 'map(.slots = $slots[.name])' <<<"$workspaces" > "$CACHE"
