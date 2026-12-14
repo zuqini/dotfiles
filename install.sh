@@ -126,9 +126,29 @@ ln -sf "${DOTFILES_PATH}/misc/themes/oh-my-zsh/lambdim-zsh-theme/lambdim.zsh-the
 
 # macos tiling windows manager and bar
 stow_pkgs rift sketchybar
+
 # needs Accessibility permission on first launch, then `rift service restart`
 rift service install
 rift service start
+
+# lets the sketchybar battery item toggle low power mode without a password prompt.
+# copied, not stowed: sudo ignores files that aren't root-owned, and a link into the repo would hand root to anything that can edit it
+pmset_sudoers=/etc/sudoers.d/pmset-powermode
+if [[ -e $pmset_sudoers ]]; then
+  echo "pmset sudoers rule already installed"
+else
+  echo "Installing pmset sudoers rule (needs your password)"
+  pmset_rule=$(mktemp)
+  pmset_cmds=""
+  for source_flag in -c -b; do
+    for mode in 0 1 2; do
+      pmset_cmds+="${pmset_cmds:+, }/usr/bin/pmset $source_flag powermode $mode"
+    done
+  done
+  echo "$(id -un) ALL=(root) NOPASSWD: $pmset_cmds" >"$pmset_rule"
+  visudo -cf "$pmset_rule" && sudo install -m 440 -o root -g wheel "$pmset_rule" "$pmset_sudoers"
+  rm -f "$pmset_rule"
+fi
 
 # editors
 stow_pkgs nvim idea doom

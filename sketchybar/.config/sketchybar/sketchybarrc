@@ -82,22 +82,19 @@ sketchybar --add item front_app left \
         --subscribe service rift_binding_mode_changed \
     --add item clock right \
         --set clock update_freq=30 \
-        script="$PLUGIN_DIR/clock.sh" \
-        icon.drawing=off \
+        icon.font="Iosevka Nerd Font:Heavy:13.0" \
+        icon.color=0xffe6eaea \
         label.font.style=SemiBold \
-        label.padding_left=4 \
-    --add item calendar right \
-        --set calendar update_freq=30 \
-        script="$PLUGIN_DIR/calendar.sh" \
-        icon.drawing=off \
-        label.padding_right=4 \
-        label.padding_left=9 \
-        label.font.style=Heavy \
+        background.corner_radius=16 \
+        script="$PLUGIN_DIR/hover.sh && $PLUGIN_DIR/clock.sh" \
+        click_script="open -a Calendar" \
+        --subscribe clock mouse.entered mouse.exited \
     --add item battery right \
-        --set battery update_freq=120 script="$PLUGIN_DIR/battery.sh" \
+        --set battery update_freq=60 \
         label.font.style=SemiBold \
-        label.padding_right=9 \
-        --subscribe battery system_woke power_source_change \
+        background.corner_radius=16 \
+        script="$PLUGIN_DIR/hover.sh && $PLUGIN_DIR/battery.sh" \
+        --subscribe battery system_woke power_source_change mouse.clicked mouse.entered mouse.exited \
     --add item wifi right \
         --set wifi icon=󰖩 scroll_texts=on label.max_chars=6 \
         background.corner_radius=16 \
@@ -136,7 +133,7 @@ sketchybar \
         blur_radius=20 \
         background.border_color=0x80254147 \
         background.border_width=1 \
-    --add bracket right_items calendar clock battery volume wifi bluetooth mail slack \
+    --add bracket right_items clock battery volume wifi bluetooth mail slack \
         --set right_items background.color=0x80152528 \
         background.corner_radius=16 \
         blur_radius=20 \
