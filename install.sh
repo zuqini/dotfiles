@@ -134,6 +134,8 @@ rift service start
 stow_pkgs nvim idea doom
 
 # AI
+# keeps stow from linking all of ~/.claude into the repo; skills is still linked as one directory
+mkdir -p ~/.claude
 stow_pkgs claude
 
 # tmux
