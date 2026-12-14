@@ -23,7 +23,7 @@ window_insertion_point = "next_to_selection"
 
 [settings.layout.stack]
 stack_offset = 0.0
-default_orientation = "perpendicular"
+default_orientation = "vertical"
 
 # sketchybar is 32 tall with a 4 offset, plus a 4 gap: 40 on displays without a notch.
 # The built-in display's bar sits beside the notch, outside the usable frame, so it is overridden below.
@@ -61,9 +61,10 @@ comb1 = "Alt + Shift"
 # rift sends no event when focus moves between workspaces without a window changing focus (two
 # empty ones, say), so every binding that can move it also asks sketchybar to redraw its groups.
 # In stack mode toggle_stack only flips orientation, so tiles and stack are switched per workspace.
-"Alt + Slash" = { set_workspace_layout = { mode = "traditional" } }
-"Alt + Comma" = { set_workspace_layout = { mode = "stack" } }
-"Alt + Period" = "toggle_orientation"
+"Alt + Comma" = "toggle_stack"
+"Alt + Slash" = "toggle_orientation"
+"comb1 + Comma" = { set_workspace_layout = { mode = "stack" } }
+"comb1 + Slash" = { set_workspace_layout = { mode = "traditional" } }
 
 "Alt + BracketLeft" = ["prev_workspace", { exec = "sketchybar --trigger rift_workspaces_changed" }]
 "Alt + BracketRight" = ["next_workspace", { exec = "sketchybar --trigger rift_workspaces_changed" }]
@@ -114,6 +115,7 @@ comb1 = "Alt + Shift"
 "Alt + Tab" = ["switch_to_last_workspace", { exec = "sketchybar --trigger rift_workspaces_changed" }]
 "comb1 + Tab" = [{ move_workspace_to_display = { selector = "right", wrap_around = true } }, { exec = "sketchybar --trigger rift_workspaces_changed" }]
 "comb1 + Space" = "toggle_window_floating"
+"comb1 + Ctrl + Space" = "toggle_focus_floating"
 
 "comb1 + Quote" = { binding_mode = "service" }
 
@@ -121,5 +123,11 @@ comb1 = "Alt + Shift"
 [binding_modes.service]
 "Escape" = ["reload_config", { binding_mode = "default" }]
 "R" = ["unjoin_windows", "balance", { binding_mode = "default" }]
+"U" = ["unjoin_windows", { binding_mode = "default" }]
+"B" = ["balance", { binding_mode = "default" }]
 "F" = ["toggle_fullscreen_within_gaps", { binding_mode = "default" }]
+"Shift + F" = ["toggle_fullscreen", { binding_mode = "default" }]
 "Z" = ["toggle_space_activated", { binding_mode = "default" }]
+"D" = ["debug", { binding_mode = "default" }]
+"S" = ["serialize", { binding_mode = "default" }]
+"Shift + Q" = "save_and_exit"
