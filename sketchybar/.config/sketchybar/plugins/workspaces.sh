@@ -7,13 +7,19 @@ CACHE="${TMPDIR:-/tmp}/sketchybar_workspaces"
 HOVER="${TMPDIR:-/tmp}/sketchybar_workspaces_hover"
 
 # A bare query can omit a display's workspaces, so every space is asked and the results merged.
+# Each Mission Control desktop has its own set of workspaces, one of them active, so a desktop that
+# isn't showing has its active and focused flags cleared or its empty workspace would get a pill.
 # rift flags the workspace of the last-clicked display as focused even while keyboard focus is in
 # another one, so has_focus follows the focused window and falls back to rift's flag without one.
 query_workspaces() {
     {
         rift-cli query workspaces
-        for space in $(rift-cli query displays | jq -r '.[] | .active_space_ids[], .inactive_space_ids[]'); do
+        displays=$(rift-cli query displays)
+        for space in $(jq -r '.[].active_space_ids[]' <<<"$displays"); do
             rift-cli query workspaces --space-id "$space"
+        done
+        for space in $(jq -r '.[].inactive_space_ids[]' <<<"$displays"); do
+            rift-cli query workspaces --space-id "$space" | jq -c 'map(.is_active = false | .is_focused = false)'
         done
     } 2>/dev/null | jq -sc '
         map(arrays) | add // [] | unique_by(.index)
@@ -37,10 +43,12 @@ if [ "$1" = click ]; then
     exit 0
 fi
 
-# Hover and focus share one shade, so clicking a hovered pill changes nothing on screen.
+# Hover is the same shade as every other item's hover, a step lighter than the focused pill's.
 pill_color() {
-    if [ "$1" = focused ] || [ "$2" = "$(hovered_pill)" ]; then
-        echo "background.color=0x44000000"
+    if [ "$1" = focused ]; then
+        echo "background.color=0x4d000000"
+    elif [ "$2" = "$(hovered_pill)" ]; then
+        echo "background.color=0x33000000"
     else
         echo "background.color=0x00000000"
     fi
@@ -123,16 +131,16 @@ while IFS=$'\t' read -r index name state apps was_state was_apps slots; do
         [ "$was_state" = - ] || remove_pill "$name"
         slots=$((count > MIN_SLOTS ? count : MIN_SLOTS))
         # An image-only icon is drawn at the start of its cell whatever the icon padding, about
-        # 2pt in and 14pt wide, so the pill's ends are the number and a spacer member, and each cell is 22 wide.
+        # 2pt in and 14pt wide, so the pill's ends are the number and a spacer member, and each cell is 19 wide.
         add_member "ws.$name.l"
         args+=(--set "$last" icon="$name" icon.font="Iosevka Nerd Font:Regular:13.0")
         for ((n = 0; n < slots; n++)); do
             add_member "ws.$name.$n"
             args+=(--set "$last" drawing=off icon.background.drawing=on icon.background.color=0x00000000
-                icon.background.image.scale=0.55 icon.padding_left=0 icon.padding_right=0 icon.width=22)
+                icon.background.image.scale=0.55 icon.padding_left=0 icon.padding_right=0 icon.width=19)
         done
         add_member "ws.$name.r"
-        args+=(--set "$last" icon.drawing=off width=9
+        args+=(--set "$last" icon.drawing=off width=11
             --add bracket "wsb.$name" "/ws\.$name\..*/"
             --set "wsb.$name" background.drawing=on background.height=32 background.corner_radius=16)
         was_state=new
@@ -141,10 +149,10 @@ while IFS=$'\t' read -r index name state apps was_state was_apps slots; do
 
     if [ "${apps:--}" != "$was_apps" ]; then
         if [ "$count" -eq 0 ]; then
-            args+=(--set "ws.$name.l" icon.color=0xffcbd9d8 icon.padding_left=15 icon.padding_right=15
+            args+=(--set "ws.$name.l" icon.color=0xff9fb3b3 icon.padding_left=12 icon.padding_right=12
                 --set "ws.$name.r" drawing=off)
         else
-            args+=(--set "ws.$name.l" icon.color=0xff9fb3b3 icon.padding_left=13 icon.padding_right=7
+            args+=(--set "ws.$name.l" icon.color=0xffe6eaea icon.padding_left=12 icon.padding_right=8
                 --set "ws.$name.r" drawing=on)
         fi
         for ((n = 0; n < slots; n++)); do

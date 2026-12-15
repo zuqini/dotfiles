@@ -4,6 +4,10 @@
 # https://github.com/FelixKratz/dotfiles
 
 PLUGIN_DIR="$CONFIG_DIR/plugins"
+# Space between an item's content and its edge, where its hover background ends
+PADDING=12
+# Half the space between an item's icon and its label
+GAP=2
 
 ##### Bar Appearance #####
 # Configuring the general appearance of the bar.
@@ -28,26 +32,25 @@ sketchybar --bar \
 # https://felixkratz.github.io/SketchyBar/config/items
 
 default=(
-    icon.font="Iosevka Nerd Font:Regular:18.0"
-    label.font="Iosevka Nerd Font:Regular:13.0"
+    icon.font="Iosevka Nerd Font:Regular:16.0"
+    label.font="Iosevka Nerd Font:Regular:12.0"
     icon.color=0xffcbd9d8
     label.color=0xffe6eaea
-    icon.padding_left=18
-    icon.padding_right=4
-    label.padding_left=4
-    label.padding_right=18
+    icon.padding_left=$PADDING
+    icon.padding_right=$GAP
+    label.padding_left=$GAP
+    label.padding_right=$PADDING
     background.height=32
-    background.color=0x44000000
+    background.color=0x33000000
     background.drawing=off
 )
 sketchybar --default "${default[@]}"
 
 ##### Menu Items #####
 sketchybar --add item apple.logo left \
-    --set apple.logo icon= \
-        padding_right=4 \
-        icon.padding_right=18 \
-        icon.padding_left=18 \
+    --set apple.logo icon=󰀶 \
+        icon.padding_right=$PADDING \
+        icon.padding_left=$PADDING \
         label.drawing=off \
         script="$PLUGIN_DIR/hover.sh" \
         click_script="open -a 'System Preferences'" \
@@ -64,13 +67,13 @@ sketchybar --add event rift_binding_mode_changed \
 
 sketchybar --add item front_app left \
         --set front_app icon.drawing=off script="$PLUGIN_DIR/front_app.sh" \
-        label.padding_left=18 \
-        label.padding_right=18 \
+        label.padding_left=4 \
+        label.padding_right=$PADDING \
         --subscribe front_app front_app_switched \
     --add item service q \
         --set service icon=  \
-        icon.padding_left=18 \
-        icon.padding_right=18 \
+        icon.padding_left=$PADDING \
+        icon.padding_right=$PADDING \
         label.drawing=off \
         background.color=0x80152528 \
         background.corner_radius=16 \
@@ -82,7 +85,7 @@ sketchybar --add item front_app left \
         --subscribe service rift_binding_mode_changed \
     --add item clock right \
         --set clock update_freq=30 \
-        icon.font="Iosevka Nerd Font:Heavy:13.0" \
+        icon.font="Iosevka Nerd Font:Heavy:12.0" \
         icon.color=0xffe6eaea \
         label.font.style=SemiBold \
         background.corner_radius=16 \
@@ -98,21 +101,25 @@ sketchybar --add item front_app left \
     --add item wifi right \
         --set wifi icon=󰖩 scroll_texts=on label.max_chars=6 \
         background.corner_radius=16 \
-        script="$PLUGIN_DIR/hover.sh && $PLUGIN_DIR/wifi.sh" \
+        script="$PLUGIN_DIR/hover.sh && $PLUGIN_DIR/wifi.sh $PADDING $GAP" \
         click_script="open /System/Library/PreferencePanes/Network.prefPane" \
-        --subscribe wifi wifi_change mouse.entered mouse.exited \
+        --subscribe wifi wifi_change system_woke mouse.entered mouse.exited \
+    --add item brightness right \
+        --set brightness script="$PLUGIN_DIR/hover.sh && $PLUGIN_DIR/brightness.sh" \
+        background.corner_radius=16 \
+        --subscribe brightness brightness_change system_woke mouse.clicked mouse.entered mouse.exited \
     --add item volume right \
         --set volume script="$PLUGIN_DIR/hover.sh && $PLUGIN_DIR/volume.sh" \
         background.corner_radius=16 \
         click_script="$PLUGIN_DIR/mute_toggle.sh" \
         --subscribe volume volume_change mouse.entered mouse.exited \
     --add item bluetooth right \
-        --set bluetooth icon=󰂯  label.drawing=off \
+        --set bluetooth icon=󰂯 update_freq=10 label.drawing=off \
         background.corner_radius=16 \
-        icon.padding_right=18 \
-        script="$PLUGIN_DIR/hover.sh" \
+        icon.padding_right=$PADDING \
+        script="$PLUGIN_DIR/hover.sh && $PLUGIN_DIR/bluetooth.sh $PADDING $GAP" \
         click_script="open /System/Library/PreferencePanes/Bluetooth.prefPane" \
-        --subscribe bluetooth mouse.entered mouse.exited \
+        --subscribe bluetooth system_woke mouse.entered mouse.exited \
     --add item mail right \
         --set mail update_freq=10 icon=  label.color=0xfffda47f \
         background.corner_radius=16 \
@@ -133,7 +140,7 @@ sketchybar \
         blur_radius=20 \
         background.border_color=0x80254147 \
         background.border_width=1 \
-    --add bracket right_items clock battery volume wifi bluetooth mail slack \
+    --add bracket right_items clock battery wifi brightness volume bluetooth mail slack \
         --set right_items background.color=0x80152528 \
         background.corner_radius=16 \
         blur_radius=20 \
