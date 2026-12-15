@@ -6,7 +6,6 @@ DOTFILES_PATH="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # sketchybar comes before rift: rift starts sketchybar when its service starts
 COMPONENTS="cli zsh terminals sketchybar rift editors claude tmux tools git browser-screenshot"
 PACKAGES="zshrc zellij wezterm ghostty kitty rift sketchybar nvim idea doom claude tmux herdr rex yazi gitconfig gitignore"
-SUDOERS_RULE=/etc/sudoers.d/pmset-powermode
 
 usage() {
   cat <<'EOF'
@@ -149,10 +148,10 @@ setup_zsh() {
 }
 
 setup_terminals() {
+  link zellij wezterm ghostty kitty
   brew_cask_install ghostty
   brew_install zellij
   brew_cask_install font-iosevka
-  link zellij wezterm ghostty kitty
 
   # https://wezfurlong.org/wezterm/faq.html?h=underline#how-do-i-enable-undercurl-curly-underlines
   if [[ ! -f ~/.terminfo/w/wezterm ]]; then
@@ -196,14 +195,10 @@ pmset_rule_installed() {
 # Lets the battery item toggle low power mode without a password prompt. Macs with a High Power
 # mode use powermode, others lowpowermode.
 setup_pmset_sudoers() {
-  local listing staged=/etc/sudoers.d/.pmset-powermode.new
-  if listing=$(sudo -n -l 2>/dev/null); then
-    if pmset_rule_installed <<<"$listing"; then
-      echo "pmset sudoers rule already installed"
-      return
-    fi
-  elif [[ -e $SUDOERS_RULE ]]; then
-    # where listing rules needs a password, the existing rule is kept rather than reinstalled every run
+  local staged=/etc/sudoers.d/.pmset-powermode.new
+  # Listing needs a password exactly when no passwordless rule works, so a failed listing means
+  # the rule is missing or broken.
+  if sudo -n -l 2>/dev/null | pmset_rule_installed; then
     echo "pmset sudoers rule already installed"
     return
   fi
@@ -213,8 +208,8 @@ setup_pmset_sudoers() {
   # move. Not stowed: sudo ignores files that aren't root-owned, and it skips names with a dot.
   if pmset_rule | sudo tee "$staged" >/dev/null &&
     sudo chmod 440 "$staged" &&
-    sudo visudo -cqf "$staged" &&
-    sudo mv "$staged" "$SUDOERS_RULE"; then
+    sudo visudo -cf "$staged" &&
+    sudo mv "$staged" /etc/sudoers.d/pmset-powermode; then
     echo "Installed pmset sudoers rule"
   else
     sudo -n rm -f "$staged" 2>/dev/null || true
@@ -223,7 +218,7 @@ setup_pmset_sudoers() {
 }
 
 rift_running() {
-  launchctl print "gui/$(id -u)/git.acsandmann.rift" 2>/dev/null | grep -q 'state = running'
+  launchctl print "gui/$(id -u)/git.acsandmann.rift" 2>/dev/null | grep 'state = running' >/dev/null
 }
 
 reload_sketchybar() {
@@ -240,17 +235,17 @@ reload_sketchybar() {
 }
 
 setup_sketchybar() {
+  link sketchybar
   brew_install sketchybar FelixKratz/formulae/sketchybar
   brew_install jq
   brew_cask_install font-iosevka-nerd-font
-  link sketchybar
   setup_pmset_sudoers
   reload_sketchybar
 }
 
 setup_rift() {
-  brew_install rift acsandmann/tap/rift
   link rift
+  brew_install rift acsandmann/tap/rift
 
   # needs Accessibility permission on first launch, then `rift service restart`
   if [[ ! -f ~/Library/LaunchAgents/git.acsandmann.rift.plist ]]; then
@@ -264,6 +259,8 @@ setup_rift() {
 }
 
 setup_editors() {
+  link nvim idea doom
+
   if ! command -v cargo &>/dev/null; then
     echo "Installing Rust"
     curl https://sh.rustup.rs -sSf | sh
@@ -287,8 +284,6 @@ setup_editors() {
   else
     echo "bob-nvim already installed"
   fi
-
-  link nvim idea doom
 }
 
 setup_claude() {
@@ -367,14 +362,15 @@ report() {
 
 sync_dotfiles() {
   local followed path
-  # submodules at the commit the repo records follow it; ones you've moved stay where they are
+  # Submodules at the commit the repo records follow it; ones you've moved stay where they are.
+  # --merge moves the checked-out branch along instead of leaving a detached HEAD.
   followed=$(git -C "$DOTFILES_PATH" submodule status | awk '/^ / {print $2}')
   git -C "$DOTFILES_PATH" pull --ff-only
   for path in $followed; do
-    git -C "$DOTFILES_PATH" submodule update --recursive -- "$path" || echo "Warning: could not update $path"
+    git -C "$DOTFILES_PATH" submodule update --merge --recursive -- "$path" || warn "could not update the $path submodule"
   done
-  # bash reads a script as it runs it, so the pulled install.sh is started afresh
-  exec "$DOTFILES_PATH/install.sh" full
+  # bash reads a script as it runs it, so the pulled install.sh is started afresh, reporting into the same file
+  INSTALL_REPORT=$REPORT exec "$DOTFILES_PATH/install.sh" full
 }
 
 main() {
@@ -400,18 +396,14 @@ main() {
       ;;
   esac
 
-  case "$command" in
-    -h | --help | help)
-      usage
-      return
-      ;;
-    sync)
-      sync_dotfiles
-      ;;
-  esac
+  if [[ $command =~ ^(-h|--help|help)$ ]]; then
+    usage
+    return
+  fi
 
-  REPORT=$(mktemp)
+  REPORT=${INSTALL_REPORT:-$(mktemp)}
   trap 'rm -f "$REPORT"' EXIT
+  [[ $command != sync ]] || sync_dotfiles
 
   case "$command" in
     full)
@@ -432,8 +424,9 @@ main() {
       ;;
     *)
       core
-      for component in "$@"; do
-        run_component "$component"
+      # in COMPONENTS order whatever the order typed, so sketchybar is in place before rift starts it
+      for component in $COMPONENTS; do
+        [[ " $* " != *" $component "* ]] || run_component "$component"
       done
       ;;
   esac

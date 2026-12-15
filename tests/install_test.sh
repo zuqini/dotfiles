@@ -36,16 +36,9 @@ contains() {
   grep -qF -- "$2" <<<"$1"
 }
 
-check "help prints the usage" contains "$("$INSTALL" help)" "Usage: install.sh"
-check "an unknown component exits 1" exits_with 1 "$INSTALL" bogus
-check "two components in one argument exit 1" exits_with 1 "$INSTALL" "cli zsh"
-check "a command with extra arguments exits 1" exits_with 1 "$INSTALL" config sketchybar
-
-home="$SCRATCH/home"
-mkdir -p "$home/.claude" "$SCRATCH/bin"
-echo real >"$home/.gitconfig"
-echo '{}' >"$home/.claude/settings.json"
-# a pgrep and launchctl that find nothing keep config away from the running sketchybar and rift
+# Stubs keep every run away from the real machine: brew records that it ran, and pgrep and
+# launchctl find nothing, so the running sketchybar and rift are left alone.
+mkdir -p "$SCRATCH/bin"
 for stub in pgrep launchctl; do
   printf '#!/bin/sh\nexit 1\n' >"$SCRATCH/bin/$stub"
   chmod +x "$SCRATCH/bin/$stub"
@@ -53,8 +46,31 @@ done
 printf '#!/bin/sh\ntouch "%s/brew-ran"\n' "$SCRATCH" >"$SCRATCH/bin/brew"
 chmod +x "$SCRATCH/bin/brew"
 
+home="$SCRATCH/home"
+mkdir -p "$home/.claude"
+echo real >"$home/.gitconfig"
+echo '{}' >"$home/.claude/settings.json"
+
+sandboxed() {
+  HOME=$home PATH="$SCRATCH/bin:$PATH" "$@"
+}
+
+check "help prints the usage" contains "$(sandboxed "$INSTALL" help)" "Usage: install.sh"
+check "an unknown component exits 1" exits_with 1 sandboxed "$INSTALL" bogus
+check "two components in one argument exit 1" exits_with 1 sandboxed "$INSTALL" "cli zsh"
+check "a command with extra arguments exits 1" exits_with 1 sandboxed "$INSTALL" config sketchybar
+
+order=$(
+  source "$INSTALL"
+  core() { :; }
+  setup_rift() { echo rift; }
+  setup_sketchybar() { echo sketchybar; }
+  main rift sketchybar | grep -x -e rift -e sketchybar | paste -sd ' ' -
+)
+check "components run in COMPONENTS order, not the order typed" [ "$order" = "sketchybar rift" ]
+
 run_config() {
-  HOME=$home PATH="$SCRATCH/bin:$PATH" "$INSTALL" config 2>&1
+  sandboxed "$INSTALL" config 2>&1
 }
 
 output=$(run_config)
@@ -64,7 +80,6 @@ check "config reports the conflicting packages" contains "$output" "Not linked: 
 check "config leaves a real file in place" [ "$(cat "$home/.gitconfig")" = real ]
 check "config links a dotfile" [ "$home/.zshrc" -ef "$DOTFILES_PATH/zshrc/.zshrc" ]
 check "config links a config directory" [ "$home/.config/sketchybar" -ef "$DOTFILES_PATH/sketchybar/.config/sketchybar" ]
-check "config keeps ~/.claude a real directory" [ ! -L "$home/.claude" ]
 check "config still links the other packages after a conflict" [ "$home/.config/git" -ef "$DOTFILES_PATH/gitignore/.config/git" ]
 check "config can be rerun" exits_with 0 run_config
 check "config installs nothing" [ ! -e "$SCRATCH/brew-ran" ]
@@ -74,6 +89,9 @@ mkdir -p "$single"
 (source "$INSTALL" && HOME=$single link rift >/dev/null)
 check "linking one package keeps a missing ~/.config out of the repo" [ -d "$single/.config" -a ! -L "$single/.config" ]
 check "linking one package links its directory" [ "$single/.config/rift" -ef "$DOTFILES_PATH/rift/.config/rift" ]
+(source "$INSTALL" && HOME=$single link claude >/dev/null)
+check "linking claude keeps a missing ~/.claude out of the repo" [ -d "$single/.claude" -a ! -L "$single/.claude" ]
+check "linking claude links its skills" [ "$single/.claude/skills" -ef "$DOTFILES_PATH/claude/.claude/skills" ]
 
 component_run=$(
   source "$INSTALL"
