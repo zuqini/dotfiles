@@ -36,20 +36,22 @@ contains() {
   grep -qF -- "$2" <<<"$1"
 }
 
-# --- command line ---
-
 check "help prints the usage" contains "$("$INSTALL" help)" "Usage: install.sh"
 check "an unknown component exits 1" exits_with 1 "$INSTALL" bogus
-
-# --- config links into a scratch home ---
+check "two components in one argument exit 1" exits_with 1 "$INSTALL" "cli zsh"
+check "a command with extra arguments exits 1" exits_with 1 "$INSTALL" config sketchybar
 
 home="$SCRATCH/home"
 mkdir -p "$home/.claude" "$SCRATCH/bin"
 echo real >"$home/.gitconfig"
 echo '{}' >"$home/.claude/settings.json"
-# a pgrep that finds nothing keeps config from reloading the sketchybar that is running
-printf '#!/bin/sh\nexit 1\n' >"$SCRATCH/bin/pgrep"
-chmod +x "$SCRATCH/bin/pgrep"
+# a pgrep and launchctl that find nothing keep config away from the running sketchybar and rift
+for stub in pgrep launchctl; do
+  printf '#!/bin/sh\nexit 1\n' >"$SCRATCH/bin/$stub"
+  chmod +x "$SCRATCH/bin/$stub"
+done
+printf '#!/bin/sh\ntouch "%s/brew-ran"\n' "$SCRATCH" >"$SCRATCH/bin/brew"
+chmod +x "$SCRATCH/bin/brew"
 
 run_config() {
   HOME=$home PATH="$SCRATCH/bin:$PATH" "$INSTALL" config 2>&1
@@ -65,8 +67,29 @@ check "config links a config directory" [ "$home/.config/sketchybar" -ef "$DOTFI
 check "config keeps ~/.claude a real directory" [ ! -L "$home/.claude" ]
 check "config still links the other packages after a conflict" [ "$home/.config/git" -ef "$DOTFILES_PATH/gitignore/.config/git" ]
 check "config can be rerun" exits_with 0 run_config
+check "config installs nothing" [ ! -e "$SCRATCH/brew-ran" ]
 
-# --- pmset sudoers rule ---
+single="$SCRATCH/single"
+mkdir -p "$single"
+(source "$INSTALL" && HOME=$single link rift >/dev/null)
+check "linking one package keeps a missing ~/.config out of the repo" [ -d "$single/.config" -a ! -L "$single/.config" ]
+check "linking one package links its directory" [ "$single/.config/rift" -ef "$DOTFILES_PATH/rift/.config/rift" ]
+
+component_run=$(
+  source "$INSTALL"
+  REPORT="$SCRATCH/report"
+  : >"$REPORT"
+  setup_broken() {
+    false
+    echo "kept going inside the component" >>"$REPORT"
+  }
+  run_component broken >/dev/null
+  echo "ran the next component"
+  cat "$REPORT"
+)
+check "a failing component stops at its error" fails contains "$component_run" "kept going inside the component"
+check "a failing component does not stop the run" contains "$component_run" "ran the next component"
+check "a failing component is reported" contains "$component_run" "warning broken stopped early"
 
 rule="$SCRATCH/pmset-powermode"
 (source "$INSTALL" && pmset_rule) >"$rule"

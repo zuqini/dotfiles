@@ -3,11 +3,10 @@ set -euo pipefail
 
 DOTFILES_PATH="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-COMPONENTS="cli zsh terminals rift sketchybar editors claude tmux tools git browser-screenshot"
+# sketchybar comes before rift: rift starts sketchybar when its service starts
+COMPONENTS="cli zsh terminals sketchybar rift editors claude tmux tools git browser-screenshot"
 PACKAGES="zshrc zellij wezterm ghostty kitty rift sketchybar nvim idea doom claude tmux herdr rex yazi gitconfig gitignore"
-
-LINK_FAILURES=""
-WARNINGS=""
+SUDOERS_RULE=/etc/sudoers.d/pmset-powermode
 
 usage() {
   cat <<'EOF'
@@ -16,22 +15,22 @@ Usage: install.sh [command | component...]
 Every step skips what is already in place, so any of these is safe to rerun.
 
 Commands:
-  full     install whatever is missing, link every config and set up services (the default)
-  sync     pull the latest dotfiles, then run full
-  config   only relink every config, installing nothing
+  full     run every component (the default)
+  sync     pull the latest dotfiles, update submodules you haven't moved, then run full
+  config   only relink every config and the zsh theme; needs stow and installs nothing
 
-Components, each installing what it needs, linking its configs and setting up its services:
-  cli                 fd, ripgrep, ast-grep, jq
-  zsh                 zshrc, oh-my-zsh, the lambdim theme and plugins
-  terminals           ghostty, wezterm, kitty, zellij, Iosevka and the wezterm terminfo
-  rift                rift and its launchd service
-  sketchybar          sketchybar, Iosevka Nerd Font and the low power mode sudoers rule
-  editors             neovim with bob and tree-sitter, IdeaVim and Doom Emacs
-  claude              Claude Code settings and skills
-  tmux                tmux and tpm
-  tools               herdr, rex and yazi
-  git                 global gitconfig and gitignore
-  browser-screenshot  the screenshot utility's dependencies
+Components:
+  cli                 installs fd, ripgrep, ast-grep and jq
+  zsh                 installs oh-my-zsh and its plugins; links zshrc and the lambdim theme
+  terminals           installs ghostty, zellij, Iosevka and the wezterm terminfo; links ghostty, wezterm, kitty and zellij
+  sketchybar          installs sketchybar, jq, Iosevka Nerd Font and the low power mode sudoers rule; links sketchybar
+  rift                installs rift and starts its service; links rift
+  editors             installs Rust, tree-sitter and bob; links neovim, IdeaVim and Doom Emacs
+  claude              links Claude Code settings and skills
+  tmux                links tmux and clones tpm
+  tools               links herdr, rex and yazi
+  git                 links the global gitconfig and gitignore
+  browser-screenshot  installs the screenshot utility's dependencies
 
 Examples:
   install.sh
@@ -40,9 +39,15 @@ Examples:
 EOF
 }
 
+# Components run in subshells so a failing one can't stop the rest, so their problems are
+# collected in a file rather than in variables.
+note() {
+  [[ -z ${REPORT:-} ]] || echo "$*" >>"$REPORT"
+}
+
 warn() {
   echo "Warning: $*"
-  WARNINGS+="  $*"$'\n'
+  note "warning $*"
 }
 
 brew_install() {
@@ -76,20 +81,28 @@ clone_if_missing() {
   fi
 }
 
-# A package whose target already holds a real file is reported and skipped rather than stopping the run.
+# A package whose target is blocked is reported and skipped rather than stopping the run.
 link() {
-  local pkg out
+  local pkg entry out
   for pkg in "$@"; do
-    # keeps stow from linking all of ~/.claude into the repo; skills is still linked as one directory
-    [[ $pkg = claude ]] && mkdir -p ~/.claude
+    # Stow would otherwise link a missing ~/.config or ~/.claude itself into the package, and
+    # anything apps later write there would land in the repo.
+    for entry in "$DOTFILES_PATH/$pkg"/.[!.]* "$DOTFILES_PATH/$pkg"/*; do
+      [[ -d $entry && ! -L $entry ]] && mkdir -p "$HOME/${entry##*/}"
+    done
     if out=$(stow -R -d "$DOTFILES_PATH" -t "$HOME" "$pkg" 2>&1); then
       echo "Linked $pkg"
     else
       echo "Could not link $pkg:"
       grep '^  \* ' <<<"$out" || echo "$out"
-      LINK_FAILURES+=" $pkg"
+      note "unlinked $pkg"
     fi
   done
+}
+
+link_zsh_theme() {
+  mkdir -p ~/.oh-my-zsh/custom/themes
+  ln -sf "${DOTFILES_PATH}/misc/themes/oh-my-zsh/lambdim-zsh-theme/lambdim.zsh-theme" ~/.oh-my-zsh/custom/themes/lambdim.zsh-theme
 }
 
 core() {
@@ -127,8 +140,7 @@ setup_zsh() {
     echo "oh-my-zsh already installed"
   fi
 
-  mkdir -p ~/.oh-my-zsh/custom/themes
-  ln -sf "${DOTFILES_PATH}/misc/themes/oh-my-zsh/lambdim-zsh-theme/lambdim.zsh-theme" ~/.oh-my-zsh/custom/themes/lambdim.zsh-theme
+  link_zsh_theme
 
   local zsh_plugins="${ZSH_CUSTOM:-${ZSH:-$HOME/.oh-my-zsh}/custom}/plugins"
   clone_if_missing https://github.com/jeffreytse/zsh-vi-mode "$zsh_plugins/zsh-vi-mode"
@@ -147,26 +159,11 @@ setup_terminals() {
     echo "Installing wezterm terminfo"
     local tempfile
     tempfile=$(mktemp)
+    trap "rm -f '$tempfile'" EXIT
     curl -o "$tempfile" https://raw.githubusercontent.com/wez/wezterm/master/termwiz/data/wezterm.terminfo
     tic -x -o ~/.terminfo "$tempfile"
-    rm -f "$tempfile"
   else
     echo "wezterm terminfo already installed"
-  fi
-}
-
-setup_rift() {
-  brew_install rift acsandmann/tap/rift
-  link rift
-
-  # needs Accessibility permission on first launch, then `rift service restart`
-  if [[ ! -f ~/Library/LaunchAgents/git.acsandmann.rift.plist ]]; then
-    rift service install
-  fi
-  if launchctl print "gui/$(id -u)/git.acsandmann.rift" &>/dev/null; then
-    echo "rift service already running"
-  else
-    rift service start
   fi
 }
 
@@ -182,9 +179,6 @@ pmset_commands() {
   done
 }
 
-# Lets the battery item toggle low power mode without a password prompt. Macs with a High Power
-# mode use powermode, others lowpowermode. Copied, not stowed: sudo ignores files that aren't
-# root-owned, and a link into the repo would hand root to anything that can edit it.
 pmset_rule() {
   echo "$(id -un) ALL=(root) NOPASSWD: $(pmset_commands | paste -sd , - | sed 's/,/, /g')"
 }
@@ -199,43 +193,74 @@ pmset_rule_installed() {
   done < <(pmset_commands)
 }
 
+# Lets the battery item toggle low power mode without a password prompt. Macs with a High Power
+# mode use powermode, others lowpowermode.
 setup_pmset_sudoers() {
-  local rule
-  if sudo -n -l 2>/dev/null | pmset_rule_installed; then
+  local listing staged=/etc/sudoers.d/.pmset-powermode.new
+  if listing=$(sudo -n -l 2>/dev/null); then
+    if pmset_rule_installed <<<"$listing"; then
+      echo "pmset sudoers rule already installed"
+      return
+    fi
+  elif [[ -e $SUDOERS_RULE ]]; then
+    # where listing rules needs a password, the existing rule is kept rather than reinstalled every run
     echo "pmset sudoers rule already installed"
     return
   fi
 
   echo "Installing pmset sudoers rule (needs your password)"
-  rule=$(mktemp)
-  pmset_rule >"$rule"
-  if ! { visudo -cqf "$rule" && sudo install -m 440 -o root -g wheel "$rule" /etc/sudoers.d/pmset-powermode; }; then
+  # Written and checked as root, so nothing running as you can swap it between the check and the
+  # move. Not stowed: sudo ignores files that aren't root-owned, and it skips names with a dot.
+  if pmset_rule | sudo tee "$staged" >/dev/null &&
+    sudo chmod 440 "$staged" &&
+    sudo visudo -cqf "$staged" &&
+    sudo mv "$staged" "$SUDOERS_RULE"; then
+    echo "Installed pmset sudoers rule"
+  else
+    sudo -n rm -f "$staged" 2>/dev/null || true
     warn "the pmset sudoers rule was not installed, so the battery item will ask for a password"
   fi
-  rm -f "$rule"
+}
+
+rift_running() {
+  launchctl print "gui/$(id -u)/git.acsandmann.rift" 2>/dev/null | grep -q 'state = running'
 }
 
 reload_sketchybar() {
   if pgrep -x sketchybar &>/dev/null; then
-    sketchybar --reload
-    echo "Reloaded sketchybar"
+    if sketchybar --reload; then
+      echo "Reloaded sketchybar"
+    else
+      warn "could not reload sketchybar"
+    fi
+  elif rift_running; then
+    # rift only starts sketchybar when its own service starts
+    warn "sketchybar isn't running: run \`rift service restart\` to start it"
   fi
 }
 
 setup_sketchybar() {
-  if ! command -v sketchybar &>/dev/null; then
-    echo "Installing sketchybar"
-    brew tap FelixKratz/formulae
-    brew install sketchybar
-  else
-    echo "sketchybar already installed"
-  fi
+  brew_install sketchybar FelixKratz/formulae/sketchybar
   brew_install jq
   brew_cask_install font-iosevka-nerd-font
   link sketchybar
   setup_pmset_sudoers
-  # rift starts sketchybar, so a stopped one is left for rift
   reload_sketchybar
+}
+
+setup_rift() {
+  brew_install rift acsandmann/tap/rift
+  link rift
+
+  # needs Accessibility permission on first launch, then `rift service restart`
+  if [[ ! -f ~/Library/LaunchAgents/git.acsandmann.rift.plist ]]; then
+    rift service install
+  fi
+  if rift_running; then
+    echo "rift service already running"
+  else
+    rift service start
+  fi
 }
 
 setup_editors() {
@@ -303,35 +328,92 @@ setup_browser_screenshot() {
   fi
 }
 
+is_component() {
+  local component
+  for component in $COMPONENTS; do
+    [[ $component == "$1" ]] && return 0
+  done
+  return 1
+}
+
 run_component() {
+  local status
   echo
   echo "==> $1"
-  "setup_${1//-/_}"
+  # errexit is ignored inside a subshell tested with || or if, so it is checked by hand
+  set +e
+  (
+    set -e
+    "setup_${1//-/_}"
+  )
+  status=$?
+  set -e
+  [[ $status -eq 0 ]] || warn "$1 stopped early (exit $status); see the error above"
 }
 
 report() {
+  local unlinked warnings
+  unlinked=$(sed -n 's/^unlinked //p' "$REPORT" | paste -sd ' ' -)
+  warnings=$(sed -n 's/^warning /  /p' "$REPORT")
   echo
-  if [[ -n $LINK_FAILURES ]]; then
-    echo "Not linked:$LINK_FAILURES. Real files sit where their links would go: move them aside, then run \`install.sh config\`."
+  if [[ -n $unlinked ]]; then
+    echo "Not linked: $unlinked. See the stow errors above; usually a real file sits where a link would go, so move it aside and run \`install.sh config\`."
   fi
-  if [[ -n $WARNINGS ]]; then
-    printf 'Warnings:\n%s' "$WARNINGS"
+  if [[ -n $warnings ]]; then
+    printf 'Warnings:\n%s\n' "$warnings"
   fi
   echo "Done!"
 }
 
+sync_dotfiles() {
+  local followed path
+  # submodules at the commit the repo records follow it; ones you've moved stay where they are
+  followed=$(git -C "$DOTFILES_PATH" submodule status | awk '/^ / {print $2}')
+  git -C "$DOTFILES_PATH" pull --ff-only
+  for path in $followed; do
+    git -C "$DOTFILES_PATH" submodule update --recursive -- "$path" || echo "Warning: could not update $path"
+  done
+  # bash reads a script as it runs it, so the pulled install.sh is started afresh
+  exec "$DOTFILES_PATH/install.sh" full
+}
+
 main() {
   local command="${1:-full}" component
+  case "$command" in
+    -h | --help | help | full | sync | config)
+      if [[ $# -gt 1 ]]; then
+        echo "$command takes no other arguments"
+        echo
+        usage
+        return 1
+      fi
+      ;;
+    *)
+      for component in "$@"; do
+        if ! is_component "$component"; then
+          echo "Unknown command or component: $component"
+          echo
+          usage
+          return 1
+        fi
+      done
+      ;;
+  esac
+
   case "$command" in
     -h | --help | help)
       usage
       return
       ;;
     sync)
-      git -C "$DOTFILES_PATH" pull --ff-only
-      # bash reads a script as it runs it, so the pulled install.sh is started afresh
-      exec "$DOTFILES_PATH/install.sh" full
+      sync_dotfiles
       ;;
+  esac
+
+  REPORT=$(mktemp)
+  trap 'rm -f "$REPORT"' EXIT
+
+  case "$command" in
     full)
       core
       for component in $COMPONENTS; do
@@ -339,20 +421,16 @@ main() {
       done
       ;;
     config)
-      core
+      if ! command -v stow &>/dev/null; then
+        echo "stow is not installed: run install.sh full first"
+        return 1
+      fi
       # shellcheck disable=SC2086
       link $PACKAGES
+      [[ ! -d ~/.oh-my-zsh ]] || link_zsh_theme
       reload_sketchybar
       ;;
     *)
-      for component in "$@"; do
-        if [[ " $COMPONENTS " != *" $component "* ]]; then
-          echo "Unknown command or component: $component"
-          echo
-          usage
-          return 1
-        fi
-      done
       core
       for component in "$@"; do
         run_component "$component"
