@@ -106,6 +106,29 @@ remove_pill() {
     args+=(--remove "wsb.$1" --remove "/ws\.$1\..*/")
 }
 
+pill_members() {
+    local n
+    echo "ws.$1.l"
+    for ((n = 0; n < $2; n++)); do
+        echo "ws.$1.$n"
+    done
+    echo "ws.$1.r"
+}
+
+# Switching between two empty workspaces drops one pill and adds another, which would blink the
+# same way, so a pill that is going away is renamed to one that is new and refilled in place.
+while IFS=$'\t' read -r from to slots; do
+    for member in $(pill_members "$from" "$slots"); do
+        args+=(--rename "$member" "ws.$to.${member##*.}")
+    done
+    args+=(--rename "wsb.$from" "wsb.$to")
+    previous=$(jq -c --arg from "$from" --arg to "$to" \
+        'map(if .name == $from then .name = $to | .renamed = true else . end)' <<<"$previous")
+done < <(jq -r --argjson now "$workspaces" '
+    ([.[].name] - [$now[].name]) as $gone | ([$now[].name] - [.[].name]) as $new
+    | map({key: .name, value: .slots}) | from_entries as $slots
+    | range([($gone | length), ($new | length)] | min) | [$gone[.], $new[.], $slots[$gone[.]]] | @tsv' <<<"$previous")
+
 while read -r name; do
     remove_pill "$name"
 done < <(jq -r --argjson now "$workspaces" '.[].name | select(. as $n | $now | all(.name != $n))' <<<"$previous")
@@ -121,7 +144,7 @@ add_member() {
     last=$1
 }
 
-while IFS=$'\t' read -r index name state apps was_state was_apps slots; do
+while IFS=$'\t' read -r index name state apps was_state was_apps slots renamed; do
     # "-" stands for no apps: read would collapse an empty tab-separated field
     [ "$apps" = - ] && apps=""
     set -- $apps
@@ -145,6 +168,12 @@ while IFS=$'\t' read -r index name state apps was_state was_apps slots; do
             --set "wsb.$name" background.drawing=on background.height=32 background.corner_radius=16)
         was_state=new
         was_apps=-
+    elif [ "$renamed" = true ]; then
+        for member in $(pill_members "$name" "$slots"); do
+            args+=(--move "$member" after "$last" --set "$member" click_script="$0 click $index")
+            last=$member
+        done
+        args+=(--set "ws.$name.l" icon="$name")
     fi
 
     if [ "${apps:--}" != "$was_apps" ]; then
@@ -171,7 +200,7 @@ while IFS=$'\t' read -r index name state apps was_state was_apps slots; do
     last=ws.$name.r
 done < <(jq -r --argjson was "$previous" '
     .[] | . as $w | ($was | map(select(.name == $w.name)) | first) as $p
-    | [.index, .name, .state, .apps, ($p.state // "-"), ($p.apps // ""), ($p.slots // 0)]
+    | [.index, .name, .state, .apps, ($p.state // "-"), ($p.apps // ""), ($p.slots // 0), ($p.renamed // false)]
     | map(if . == "" then "-" else . end) | @tsv' <<<"$workspaces")
 
 [ ${#args[@]} -eq 0 ] || sketchybar "${args[@]}"
