@@ -8,6 +8,8 @@ git clone --recurse-submodules --remote-submodules https://github.com/zuqini/dot
 ~/dotfiles/install.sh
 ```
 
+To bring an existing machine up to date: `~/dotfiles/install.sh sync`. `install.sh help` lists the other commands and the components that can be set up on their own.
+
 ##### Windows
 ```
 git clone --recurse-submodules --remote-submodules https://github.com/zuqini/dotfiles.git C:\Users\{username}\dotfiles
