@@ -90,7 +90,7 @@ sketchybar --add item front_app left \
         label.font.style=SemiBold \
         background.corner_radius=16 \
         script="$PLUGIN_DIR/hover.sh && $PLUGIN_DIR/clock.sh" \
-        click_script="open -a Calendar" \
+        click_script="$PLUGIN_DIR/notification_center.sh" \
         --subscribe clock mouse.entered mouse.exited \
     --add item battery right \
         --set battery update_freq=60 \
