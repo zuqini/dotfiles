@@ -21,7 +21,7 @@ Commands:
 Components:
   cli                 installs fd, ripgrep, ast-grep and jq
   zsh                 installs oh-my-zsh and its plugins; links zshrc and the lambdim theme
-  terminals           installs ghostty, zellij, Iosevka and the wezterm terminfo; links ghostty, wezterm, kitty and zellij
+  terminals           installs ghostty, zellij and Iosevka; links ghostty, wezterm, kitty and zellij
   sketchybar          installs sketchybar, jq, Iosevka Nerd Font and the low power mode sudoers rule; links sketchybar
   rift                installs rift and starts its service; links rift
   editors             installs Rust, tree-sitter and bob; links neovim, IdeaVim and Doom Emacs
@@ -152,18 +152,6 @@ setup_terminals() {
   brew_cask_install ghostty
   brew_install zellij
   brew_cask_install font-iosevka
-
-  # https://wezfurlong.org/wezterm/faq.html?h=underline#how-do-i-enable-undercurl-curly-underlines
-  if [[ ! -f ~/.terminfo/w/wezterm ]]; then
-    echo "Installing wezterm terminfo"
-    local tempfile
-    tempfile=$(mktemp)
-    trap "rm -f '$tempfile'" EXIT
-    curl -o "$tempfile" https://raw.githubusercontent.com/wez/wezterm/master/termwiz/data/wezterm.terminfo
-    tic -x -o ~/.terminfo "$tempfile"
-  else
-    echo "wezterm terminfo already installed"
-  fi
 }
 
 pmset_commands() {
@@ -399,6 +387,11 @@ main() {
   if [[ $command =~ ^(-h|--help|help)$ ]]; then
     usage
     return
+  fi
+
+  if [[ $(id -u) -eq 0 ]]; then
+    echo "Run install.sh as yourself, not with sudo: Homebrew refuses to run as root. Steps that need root ask for your password."
+    return 1
   fi
 
   REPORT=${INSTALL_REPORT:-$(mktemp)}

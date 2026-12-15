@@ -60,6 +60,15 @@ check "an unknown component exits 1" exits_with 1 sandboxed "$INSTALL" bogus
 check "two components in one argument exit 1" exits_with 1 sandboxed "$INSTALL" "cli zsh"
 check "a command with extra arguments exits 1" exits_with 1 sandboxed "$INSTALL" config sketchybar
 
+mkdir -p "$SCRATCH/root-bin"
+printf '#!/bin/sh\necho 0\n' >"$SCRATCH/root-bin/id"
+chmod +x "$SCRATCH/root-bin/id"
+as_root=$(PATH="$SCRATCH/root-bin:$PATH" sandboxed "$INSTALL" sketchybar 2>&1)
+status=$?
+check "running as root exits 1" [ "$status" -eq 1 ]
+check "running as root says to drop sudo" contains "$as_root" "not with sudo"
+check "running as root installs nothing" [ ! -e "$SCRATCH/brew-ran" ]
+
 order=$(
   source "$INSTALL"
   core() { :; }
