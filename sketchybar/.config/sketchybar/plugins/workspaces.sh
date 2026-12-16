@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 
 # Workspace pills: one pill per workspace that has windows or is showing on a display, holding
-# its number and one app icon per app. Only pills whose apps changed are recreated; a focus change just recolours.
+# its name and one app icon per app. A focus change just recolours, and a pill is refilled in place.
+# Items are named after a number of the pill's own: a workspace name can hold spaces and brackets
+# ("1 (2)" on a second Mission Control desktop), which break word splitting and the bracket's regex.
 
 CACHE="${TMPDIR:-/tmp}/sketchybar_workspaces"
 HOVER="${TMPDIR:-/tmp}/sketchybar_workspaces_hover"
@@ -11,33 +13,44 @@ HOVER="${TMPDIR:-/tmp}/sketchybar_workspaces_hover"
 # isn't showing has its active and focused flags cleared or its empty workspace would get a pill.
 # rift flags the workspace of the last-clicked display as focused even while keyboard focus is in
 # another one, so has_focus follows the focused window and falls back to rift's flag without one.
+# A workspace's own windows keep is_focused after focus moves to an empty display, so the focused
+# window comes from the window query instead.
 query_workspaces() {
+    local focused
+    focused=$(rift-cli query windows 2>/dev/null | jq -c '[.[] | select(.is_focused) | .id]')
     {
         rift-cli query workspaces
         displays=$(rift-cli query displays)
-        for space in $(jq -r '.[].active_space_ids[]' <<<"$displays"); do
-            rift-cli query workspaces --space-id "$space"
-        done
+        while read -r display space; do
+            rift-cli query workspaces --space-id "$space" | jq -c --arg display "$display" 'map(.display = $display)'
+        done < <(jq -r '.[] | .uuid as $uuid | .active_space_ids[] | "\($uuid) \(.)"' <<<"$displays")
         for space in $(jq -r '.[].inactive_space_ids[]' <<<"$displays"); do
             rift-cli query workspaces --space-id "$space" | jq -c 'map(.is_active = false | .is_focused = false)'
         done
-    } 2>/dev/null | jq -sc '
-        map(arrays) | add // [] | unique_by(.index)
-        | any(.[].windows[]; .is_focused) as $window_focused
-        | map(.has_focus = (if $window_focused then any(.windows[]; .is_focused) else .is_focused end))'
+    } 2>/dev/null | jq -sc --argjson focused "${focused:-[]}" '
+        map(arrays) | add // []
+        | (map(select(.display) | {key: (.index | tostring), value: .display}) | from_entries) as $displays
+        | unique_by(.index) | map(.display = $displays[.index | tostring])
+        | any(.[].windows[].id; IN($focused[])) as $window_focused
+        | map(.has_focus = (if $window_focused then any(.windows[].id; IN($focused[])) else .is_focused end))'
 }
 
 # This runs before the hover handler: a click_script inherits SENDER from the last hover event.
 # After a click on the bar, rift counts that display as current and ignores a switch to the
 # workspace already showing on it, leaving keyboard focus elsewhere. A window is then focused
-# outright; focusing the display alone does not move keyboard focus.
+# outright, and an empty workspace gets its display focused (rift also moves the pointer there).
 if [ "$1" = click ]; then
     rift-cli execute workspace switch "$2" >/dev/null
     sleep 0.15
     workspace=$(query_workspaces | jq -c --argjson index "$2" '.[] | select(.index == $index)')
     if [ "$(jq '.has_focus' <<<"$workspace")" != true ]; then
         window=$(jq -c '.windows[0].id // empty' <<<"$workspace")
-        [ -n "$window" ] && rift-cli execute window focus --window-id "$window" >/dev/null
+        display=$(jq -r '.display // empty' <<<"$workspace")
+        if [ -n "$window" ]; then
+            rift-cli execute window focus --window-id "$window" >/dev/null
+        elif [ -n "$display" ]; then
+            rift-cli execute display focus --uuid "$display" >/dev/null
+        fi
     fi
     sketchybar --trigger rift_workspaces_changed
     exit 0
@@ -56,7 +69,7 @@ pill_color() {
 
 pill_of() {
     local name=${1#ws.}
-    echo "${name%.*}"
+    echo "${name%%.*}"
 }
 
 hovered_pill() {
@@ -64,7 +77,7 @@ hovered_pill() {
 }
 
 if [ "$SENDER" = mouse.entered ] || [ "$SENDER" = mouse.exited ]; then
-    name=$(pill_of "$NAME")
+    pill=$(pill_of "$NAME")
     if [ "$SENDER" = mouse.entered ]; then
         echo "$NAME" > "$HOVER"
     else
@@ -73,9 +86,9 @@ if [ "$SENDER" = mouse.entered ] || [ "$SENDER" = mouse.exited ]; then
         sleep 0.05
         [ "$(cat "$HOVER" 2>/dev/null)" = "$NAME" ] && rm -f "$HOVER"
     fi
-    state=$(jq -r --arg name "$name" '.[] | select(.name == $name) | .state' "$CACHE" 2>/dev/null)
+    state=$(jq -r --argjson pill "$pill" '.[] | select(.pill == $pill and .index != null) | .state' "$CACHE" 2>/dev/null)
     [ -n "$state" ] || exit 0
-    sketchybar --set "wsb.$name" "$(pill_color "$state" "$name")"
+    sketchybar --set "wsb.$pill" "$(pill_color "$state" "$pill")"
     exit 0
 fi
 
@@ -93,17 +106,19 @@ workspaces=$(query_workspaces | jq -c '
 [ -n "$workspaces" ] && [ "$workspaces" != "[]" ] || exit 0
 previous=$(cat "$CACHE" 2>/dev/null)
 [ -n "$previous" ] || previous='[]'
-[ "$workspaces" = "$(jq -c 'map(del(.slots))' <<<"$previous")" ] && exit 0
+[ "$workspaces" = "$(jq -c 'map(select(.index != null) | {index, name, state, apps})' <<<"$previous")" ] && exit 0
 
-# A new item is drawn a few hundred ms after it is added while a removal shows at once, so a
-# rebuilt pill would blink. Each pill is created with hidden app slots that are filled in place.
+# A new item is drawn a few hundred ms after it is added while a removal or a hidden item shows at
+# once, so a rebuilt pill would blink. A pill is created with hidden app slots that are filled in
+# place, and a pill whose workspace goes away is hidden and kept for the next new one; swiping
+# between Mission Control desktops swaps one desktop's workspaces for another's this way.
 MIN_SLOTS=10
 
 args=()
-slots_by_name='{}'
+entries=()
 
 remove_pill() {
-    args+=(--remove "wsb.$1" --remove "/ws\.$1\..*/")
+    args+=(--remove "wsb.$1" --remove "/^ws\.$1\./")
 }
 
 pill_members() {
@@ -114,24 +129,6 @@ pill_members() {
     done
     echo "ws.$1.r"
 }
-
-# Switching between two empty workspaces drops one pill and adds another, which would blink the
-# same way, so a pill that is going away is renamed to one that is new and refilled in place.
-while IFS=$'\t' read -r from to slots; do
-    for member in $(pill_members "$from" "$slots"); do
-        args+=(--rename "$member" "ws.$to.${member##*.}")
-    done
-    args+=(--rename "wsb.$from" "wsb.$to")
-    previous=$(jq -c --arg from "$from" --arg to "$to" \
-        'map(if .name == $from then .name = $to | .renamed = true else . end)' <<<"$previous")
-done < <(jq -r --argjson now "$workspaces" '
-    ([.[].name] - [$now[].name]) as $gone | ([$now[].name] - [.[].name]) as $new
-    | map({key: .name, value: .slots}) | from_entries as $slots
-    | range([($gone | length), ($new | length)] | min) | [$gone[.], $new[.], $slots[$gone[.]]] | @tsv' <<<"$previous")
-
-while read -r name; do
-    remove_pill "$name"
-done < <(jq -r --argjson now "$workspaces" '.[].name | select(. as $n | $now | all(.name != $n))' <<<"$previous")
 
 last=apple.logo
 
@@ -144,64 +141,86 @@ add_member() {
     last=$1
 }
 
-while IFS=$'\t' read -r index name state apps was_state was_apps slots renamed; do
+# Each row is a pill to show for a workspace, a pill to hide, or a hidden one to keep. A workspace
+# keeps its pill, or takes one that is hidden or going away, or gets a new one.
+while IFS=$'\t' read -r action pill slots index name state apps was_index was_name was_state was_apps; do
+    if [ "$action" != show ]; then
+        if [ "$action" = hide ]; then
+            for member in $(pill_members "$pill" "$slots"); do
+                args+=(--set "$member" drawing=off)
+            done
+        fi
+        entries+=("{\"pill\":$pill,\"slots\":$slots,\"index\":null}")
+        continue
+    fi
+
     # "-" stands for no apps: read would collapse an empty tab-separated field
     [ "$apps" = - ] && apps=""
     set -- $apps
     count=$#
 
-    if [ "$was_state" = - ] || [ "$slots" -lt "$count" ] || [ "$slots" -lt "$MIN_SLOTS" ]; then
-        [ "$was_state" = - ] || remove_pill "$name"
+    if [ "$slots" -lt "$count" ] || [ "$slots" -lt "$MIN_SLOTS" ]; then
+        [ "$was_state" = - ] || remove_pill "$pill"
         slots=$((count > MIN_SLOTS ? count : MIN_SLOTS))
         # An image-only icon is drawn at the start of its cell whatever the icon padding, about
-        # 2pt in and 14pt wide, so the pill's ends are the number and a spacer member, and each cell is 19 wide.
-        add_member "ws.$name.l"
-        args+=(--set "$last" icon="$name" icon.font="Iosevka Nerd Font:Regular:13.0")
+        # 2pt in and 14pt wide, so the pill's ends are the name and a spacer member, and each cell is 19 wide.
+        add_member "ws.$pill.l"
+        args+=(--set "$last" icon.font="Iosevka Nerd Font:Regular:13.0")
         for ((n = 0; n < slots; n++)); do
-            add_member "ws.$name.$n"
+            add_member "ws.$pill.$n"
             args+=(--set "$last" drawing=off icon.background.drawing=on icon.background.color=0x00000000
                 icon.background.image.scale=0.55 icon.padding_left=0 icon.padding_right=0 icon.width=19)
         done
-        add_member "ws.$name.r"
+        add_member "ws.$pill.r"
         args+=(--set "$last" icon.drawing=off width=11
-            --add bracket "wsb.$name" "/ws\.$name\..*/"
-            --set "wsb.$name" background.drawing=on background.height=32 background.corner_radius=16)
+            --add bracket "wsb.$pill" "/^ws\.$pill\./"
+            --set "wsb.$pill" background.drawing=on background.height=32 background.corner_radius=16)
         was_state=new
-        was_apps=-
-    elif [ "$renamed" = true ]; then
-        for member in $(pill_members "$name" "$slots"); do
+        was_name=
+    elif [ "$index" != "$was_index" ]; then
+        for member in $(pill_members "$pill" "$slots"); do
             args+=(--move "$member" after "$last" --set "$member" click_script="$0 click $index")
             last=$member
         done
-        args+=(--set "ws.$name.l" icon="$name")
     fi
 
-    if [ "${apps:--}" != "$was_apps" ]; then
+    [ "$name" = "$was_name" ] || args+=(--set "ws.$pill.l" icon="$name")
+
+    if [ "$was_state" = new ] || [ "$was_state" = spare ] || [ "${apps:--}" != "$was_apps" ]; then
         if [ "$count" -eq 0 ]; then
-            args+=(--set "ws.$name.l" icon.color=0xff9fb3b3 icon.padding_left=12 icon.padding_right=12
-                --set "ws.$name.r" drawing=off)
+            args+=(--set "ws.$pill.l" drawing=on icon.color=0xff9fb3b3 icon.padding_left=12 icon.padding_right=12
+                --set "ws.$pill.r" drawing=off)
         else
-            args+=(--set "ws.$name.l" icon.color=0xffe6eaea icon.padding_left=12 icon.padding_right=8
-                --set "ws.$name.r" drawing=on)
+            args+=(--set "ws.$pill.l" drawing=on icon.color=0xffe6eaea icon.padding_left=12 icon.padding_right=8
+                --set "ws.$pill.r" drawing=on)
         fi
         for ((n = 0; n < slots; n++)); do
             if [ "$n" -lt "$count" ]; then
                 app=$1
                 shift
-                args+=(--set "ws.$name.$n" drawing=on icon.background.image="app.$app")
+                args+=(--set "ws.$pill.$n" drawing=on icon.background.image="app.$app")
             else
-                args+=(--set "ws.$name.$n" drawing=off)
+                args+=(--set "ws.$pill.$n" drawing=off)
             fi
         done
     fi
 
-    [ "$state" = "$was_state" ] || args+=(--set "wsb.$name" "$(pill_color "$state" "$name")")
-    slots_by_name=$(jq -c --arg name "$name" --argjson slots "$slots" '.[$name] = $slots' <<<"$slots_by_name")
-    last=ws.$name.r
-done < <(jq -r --argjson was "$previous" '
-    .[] | . as $w | ($was | map(select(.name == $w.name)) | first) as $p
-    | [.index, .name, .state, .apps, ($p.state // "-"), ($p.apps // ""), ($p.slots // 0), ($p.renamed // false)]
-    | map(if . == "" then "-" else . end) | @tsv' <<<"$workspaces")
+    [ "$state" = "$was_state" ] || args+=(--set "wsb.$pill" "$(pill_color "$state" "$pill")")
+    entries+=("{\"pill\":$pill,\"slots\":$slots,\"index\":$index}")
+    last=ws.$pill.r
+done < <(jq -r --argjson now "$workspaces" '
+    map(select(.index as $i | $i != null and any($now[]; .index == $i))) as $kept
+    | reduce $now[] as $w ({free: (. - $kept), next: ((map(.pill) | max // -1) + 1), show: []};
+        (($kept | map(select(.index == $w.index)) | first) // null) as $own
+        | if $own then .show += [$w + {pill: $own.pill, slots: $own.slots, was: $own}]
+          elif (.free | length) > 0 then
+              .show += [$w + {pill: .free[0].pill, slots: .free[0].slots, was: {state: "spare"}}] | .free |= .[1:]
+          else .show += [$w + {pill: .next, slots: 0, was: {}}] | .next += 1 end)
+    | (.show[] | ["show", .pill, .slots, .index, .name, .state, .apps, .was.index, .was.name, .was.state, .was.apps]),
+      (.free[] | [(if .index == null then "spare" else "hide" end), .pill, .slots])
+    | map(if . == null or . == "" then "-" else . end) | @tsv' <<<"$previous")
 
 [ ${#args[@]} -eq 0 ] || sketchybar "${args[@]}"
-jq -c --argjson slots "$slots_by_name" 'map(.slots = $slots[.name])' <<<"$workspaces" > "$CACHE"
+IFS=,
+jq -c --argjson now "$workspaces" 'map(. as $e | if .index == null then . else ($now[] | select(.index == $e.index)) + $e end)' \
+    <<<"[${entries[*]}]" > "$CACHE"
