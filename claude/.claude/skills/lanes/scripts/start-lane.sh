@@ -109,7 +109,8 @@ for attempt in 1 2 3 4; do
   ids+=("$id")
   case $(wait_started "$id") in
     started)
-      for h in "${hung[@]}"; do
+      # Under set -u, bash before 4.4 (macOS ships 3.2) calls "${hung[@]}" unbound while hung is empty.
+      for h in ${hung[@]+"${hung[@]}"}; do
         if [[ $(status "$h") == started ]]; then
           echo "lane $h started late; $id is a duplicate of it, stop one" >&2
         else
