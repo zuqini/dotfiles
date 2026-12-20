@@ -67,7 +67,8 @@ launch() {
   local out
   out=$(claude --bg "$prompt" -n "$name" --add-dir "$lane_dir" --settings "$settings" "$@")
   echo "$out" >&2
-  grep -oE 'backgrounded · [0-9a-f]+' <<<"$out" | awk '{print $3}'
+  # Without || true, pipefail makes a missing id end the script at the caller's assignment, before its message.
+  grep -oE 'backgrounded · [0-9a-f]+' <<<"$out" | awk '{print $3}' || true
 }
 
 # Prints started, settled (ended without a transcript) or pending.
@@ -109,7 +110,8 @@ for attempt in 1 2 3 4; do
   ids+=("$id")
   case $(wait_started "$id") in
     started)
-      for h in "${hung[@]}"; do
+      # Under set -u, bash before 4.4 (macOS ships 3.2) calls "${hung[@]}" unbound while hung is empty.
+      for h in ${hung[@]+"${hung[@]}"}; do
         if [[ $(status "$h") == started ]]; then
           echo "lane $h started late; $id is a duplicate of it, stop one" >&2
         else
