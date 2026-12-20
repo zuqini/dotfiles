@@ -67,7 +67,8 @@ launch() {
   local out
   out=$(claude --bg "$prompt" -n "$name" --add-dir "$lane_dir" --settings "$settings" "$@")
   echo "$out" >&2
-  grep -oE 'backgrounded · [0-9a-f]+' <<<"$out" | awk '{print $3}'
+  # Without || true, pipefail makes a missing id end the script at the caller's assignment, before its message.
+  grep -oE 'backgrounded · [0-9a-f]+' <<<"$out" | awk '{print $3}' || true
 }
 
 # Prints started, settled (ended without a transcript) or pending.

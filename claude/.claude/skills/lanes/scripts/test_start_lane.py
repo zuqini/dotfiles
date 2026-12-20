@@ -9,8 +9,8 @@ import tempfile
 SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "start-lane.sh")
 BASH = "/bin/bash" if os.path.exists("/bin/bash") else shutil.which("bash")
 
-# Each --bg takes the next step of the plan: start, settle (ends with no transcript), hang, or late (hangs, then
-# starts once the next lane is launched). Ids are a1, a2, ... in launch order.
+# Each --bg takes the next step of the plan: start, settle (ends with no transcript), hang, late (hangs, then starts
+# once the next lane is launched), or garbled (prints no id). Ids are a1, a2, ... in launch order.
 CLAUDE = r'''
 import json, os, re, sys
 
@@ -44,7 +44,7 @@ elif args[0] == "--bg":
         start(lane)
     with open(launched, "a") as f:
         f.write(lane + "\n")
-    print("backgrounded · %s · %s" % (lane, args[args.index("-n") + 1]))
+    print("starting…" if step == "garbled" else "backgrounded · %s · %s" % (lane, args[args.index("-n") + 1]))
 else:
     with open(os.path.join(root, "calls"), "a") as f:
         f.write(" ".join(args) + "\n")
@@ -57,6 +57,7 @@ CASES = [
     ("settle start", [], 0, "a2", "a1 ended before starting", ["stop a1", "rm a1"]),
     ("hang start", [], 0, "a2", "a1 hung at start", ["stop a1", "rm a1"]),
     ("late start", [], 0, "a2", "a1 started late; a2 is a duplicate", []),
+    ("garbled", [], 1, "", "could not read the lane id", []),
     ("hang hang", [], 1, "", "never started (ids: a1 a2)", []),
     ("settle settle settle settle", [], 1, "", "never started (ids: a1 a2 a3 a4)", ["stop a1", "rm a1", "stop a2", "rm a2", "stop a3", "rm a3", "stop a4", "rm a4"]),
 ]
