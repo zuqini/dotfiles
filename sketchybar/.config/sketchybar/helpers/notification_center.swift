@@ -1,7 +1,7 @@
 // Toggles Notification Center, which has no public API of its own, by sending the keys of the
 // system's Show Notification Center shortcut (System Settings > Keyboard > Keyboard Shortcuts >
 // Mission Control). The shortcut has no keys by default, so it is given some the first time; keys
-// that are already set are used as they are.
+// that are already set are kept, and switched on if they were off.
 //
 // Pressing the system clock through the Accessibility API no longer works on macOS 27: Control
 // Center closes Notification Center again at once. System Events would not work either:
@@ -12,7 +12,10 @@ import ApplicationServices
 import Carbon.HIToolbox
 import Foundation
 
+let unassigned = 0xFFFF
+
 struct Shortcut {
+    var character = unassigned
     let key: Int
     let modifiers: UInt64
 }
@@ -20,47 +23,74 @@ struct Shortcut {
 let domain = "com.apple.symbolichotkeys" as CFString
 let hotKeysKey = "AppleSymbolicHotKeys" as CFString
 let showNotificationCenter = "163"
-let unassigned = 0xFFFF
-// Not Option: Notification Center reads it as a request to toggle Do Not Disturb.
 let fallback = Shortcut(
     key: kVK_F20,
     modifiers: CGEventFlags([.maskSecondaryFn, .maskControl, .maskShift, .maskCommand]).rawValue)
+let activateSettings =
+    "/System/Library/PrivateFrameworks/SystemAdministration.framework/Resources/activateSettings"
 
 func fail(_ message: String) -> Never {
     FileHandle.standardError.write("\(message)\n".data(using: .utf8)!)
     exit(1)
 }
 
-func assignedShortcut(in hotKeys: [String: Any]) -> Shortcut? {
-    guard let entry = hotKeys[showNotificationCenter] as? [String: Any],
-          entry["enabled"] as? Bool == true,
-          let value = entry["value"] as? [String: Any],
-          let parameters = value["parameters"] as? [Int], parameters.count == 3,
-          parameters[1] != unassigned else { return nil }
-    return Shortcut(key: parameters[1], modifiers: UInt64(parameters[2]))
+// An entry written by `defaults write` in the old plist style holds every value as a string. On
+// macOS 27 the window server does not take those, so the keys are read from them and saved again
+// as numbers.
+func integer(_ value: Any?) -> Int? {
+    (value as? NSNumber)?.intValue ?? (value as? String).flatMap { Int($0) }
 }
 
-func assign(_ shortcut: Shortcut, in hotKeys: [String: Any]) {
-    var hotKeys = hotKeys
-    hotKeys[showNotificationCenter] = [
+func keys(of entry: [String: Any]) -> Shortcut? {
+    guard let value = entry["value"] as? [String: Any],
+          let parameters = value["parameters"] as? [Any], parameters.count == 3,
+          let key = integer(parameters[1]), key != unassigned,
+          let modifiers = integer(parameters[2]), modifiers >= 0 else { return nil }
+    return Shortcut(
+        character: integer(parameters[0]) ?? unassigned, key: key, modifiers: UInt64(modifiers))
+}
+
+func entry(for shortcut: Shortcut) -> [String: Any] {
+    [
         "enabled": true,
-        "value": ["type": "standard", "parameters": [unassigned, shortcut.key, Int(shortcut.modifiers)]],
+        "value": [
+            "type": "standard",
+            "parameters": [shortcut.character, shortcut.key, Int(shortcut.modifiers)],
+        ],
     ]
-    CFPreferencesSetAppValue(hotKeysKey, hotKeys as CFDictionary, domain)
-    guard CFPreferencesAppSynchronize(domain) else {
+}
+
+func save(_ hotKeys: CFPropertyList?) -> Bool {
+    CFPreferencesSetAppValue(hotKeysKey, hotKeys, domain)
+    return CFPreferencesAppSynchronize(domain)
+}
+
+func apply(_ entry: [String: Any], over saved: CFPropertyList?) {
+    var hotKeys = saved as? [String: Any] ?? [:]
+    hotKeys[showNotificationCenter] = entry
+    guard save(hotKeys as CFDictionary) else {
         fail("could not save the Show Notification Center shortcut")
     }
     // The window server reads the shortcuts again only when told to.
     let activate = Process()
-    activate.executableURL = URL(fileURLWithPath:
-        "/System/Library/PrivateFrameworks/SystemAdministration.framework/Resources/activateSettings")
+    activate.executableURL = URL(fileURLWithPath: activateSettings)
     activate.arguments = ["-u"]
+    var problem: String?
     do {
         try activate.run()
+        activate.waitUntilExit()
+        if activate.terminationStatus != 0 {
+            problem = "activateSettings exited with \(activate.terminationStatus)"
+        }
     } catch {
-        fail("could not apply the Show Notification Center shortcut: \(error.localizedDescription)")
+        problem = error.localizedDescription
     }
-    activate.waitUntilExit()
+    if let problem {
+        // Otherwise every later click would find the shortcut saved and send keys the window
+        // server never learned.
+        _ = save(saved)
+        fail("could not apply the Show Notification Center shortcut: \(problem)")
+    }
 }
 
 func strike(_ shortcut: Shortcut) {
@@ -73,6 +103,8 @@ func strike(_ shortcut: Shortcut) {
         event.flags = CGEventFlags(rawValue: shortcut.modifiers)
         event.post(tap: .cghidEventTap)
     }
+    // Keys posted just before the process exits are often dropped.
+    usleep(100_000)
 }
 
 let promptOption = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
@@ -80,10 +112,11 @@ guard AXIsProcessTrustedWithOptions([promptOption: true] as CFDictionary) else {
     fail("not trusted for Accessibility")
 }
 
-let hotKeys = CFPreferencesCopyAppValue(hotKeysKey, domain) as? [String: Any] ?? [:]
-if let shortcut = assignedShortcut(in: hotKeys) {
-    strike(shortcut)
-} else {
-    assign(fallback, in: hotKeys)
-    strike(fallback)
+let saved = CFPreferencesCopyAppValue(hotKeysKey, domain)
+let savedEntry = (saved as? [String: Any])?[showNotificationCenter] as? [String: Any] ?? [:]
+let shortcut = keys(of: savedEntry) ?? fallback
+let workingEntry = entry(for: shortcut)
+if !(savedEntry as NSDictionary).isEqual(to: workingEntry) {
+    apply(workingEntry, over: saved)
 }
+strike(shortcut)
