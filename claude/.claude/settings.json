@@ -1,4 +1,7 @@
 {
+  "env": {
+    "CLAUDE_CODE_PLUGIN_DIRS": "/Users/zuqini/.claude/moshi-plugin"
+  },
   "includeCoAuthoredBy": false,
   "permissions": {
     "allow": [
@@ -19,6 +22,7 @@
     "deny": [],
     "defaultMode": "auto"
   },
+  "model": "opus",
   "hooks": {
     "Notification": [
       {
@@ -163,6 +167,12 @@
   "modelSettings": {
     "claude-opus-5-5": {
       "effortLevel": "high"
+    },
+    "claude-fable-5-2": {
+      "effortLevel": "high"
+    },
+    "claude-opus-5-6": {
+      "effortLevel": "xhigh"
     }
   },
   "showClearContextOnPlanAccept": true,
@@ -170,8 +180,5 @@
   "editorMode": "vim",
   "agentPushNotifEnabled": true,
   "skipAutoPermissionPrompt": true,
-  "gitAttribution": false,
-  "env": {
-    "CLAUDE_CODE_PLUGIN_DIRS": "/Users/zuqini/.claude/moshi-plugin"
-  }
+  "gitAttribution": false
 }
